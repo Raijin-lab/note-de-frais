@@ -22,13 +22,31 @@ th,td{border:1px solid var(--l);padding:5px 6px;text-align:left;font-size:13px}t
 .chips button{background:#e8edf3;color:var(--b);padding:6px 10px;font-size:13px}
 .big{font-size:20px;font-weight:700;color:var(--b)}.warn{color:#b3261e;font-weight:600}
 .x{padding:2px 8px;background:#b3261e}
-@media print{#banner,header,.np,button{display:none!important}body{background:#fff}section{border:0;padding:0}input,select{border:0;padding:0}}
+.days-box{margin-top:10px;padding-top:8px;border-top:1px dashed var(--l)}
+.days-meta{font-size:12px;color:#445;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.days-grid{display:flex;flex-wrap:wrap;gap:5px}
+.day-btn{padding:4px 8px;font-size:12px;border-radius:6px;border:1px solid #1f4e79;background:#eef4fa;color:#1f4e79;cursor:pointer;line-height:1.2}
+.day-btn.special{border-color:#d97706;background:#fff7ed;color:#9a3412}
+.day-btn.excl{border-color:#cbd5e1;background:#f1f5f9;color:#94a3b8;text-decoration:line-through}
+.day-btn:disabled{cursor:default;opacity:.85}
+.day-tag{font-size:10px;font-weight:700;margin-left:3px}
+@media print{
+  @page{size:A4 portrait;margin:8mm}
+  #banner,header,.np,button,.days-box{display:none!important}
+  body{background:#fff;font-size:11px}
+  main{padding:0;max-width:none}
+  section{border:0;padding:0;margin-bottom:6px}
+  h2{font-size:11px;margin-bottom:4px}
+  th,td{padding:2px 4px;font-size:10px}
+  .big{font-size:14px}
+  input,select{border:0;padding:0;font-size:11px}
+}
 </style></head>
 <body>
 <div id="banner" style="display:none;background:#ffc107;color:#000;text-align:center;padding:5px;font-weight:700;font-size:12px">MODE LOCAL PRIVÉ - aucune synchronisation</div>
 <header><b id="trig" style="cursor:pointer;user-select:none" title="5 clics : mode local / partagé">Note de frais</b><span id="us"></span></header>
 <main id="v"></main>
-<script src="config.js?v=6"></script>
+<script src="config.js?v=7"></script>
 <script>
 "use strict";
 const CFG=window.SOCIETE||{},FORCED=CFG.mode==="local";
@@ -37,12 +55,15 @@ const LOCAL=FORCED||flag==="local",SHARED=!LOCAL,K=LOCAL?"ndf_l_":"ndf_";
 const FB=SHARED?(CFG.firebase||null):null;
 const PAYS={"Maroc":"MAD","France":"EUR","Espagne":"EUR","Allemagne":"EUR","Italie":"EUR","Belgique":"EUR","Portugal":"EUR","Royaume-Uni":"GBP","États-Unis":"USD","Canada":"CAD","Tunisie":"TND","Algérie":"DZD","Égypte":"EGP","Mauritanie":"MRU","Sénégal":"XOF","Côte d'Ivoire":"XOF","Arabie saoudite":"SAR","Émirats arabes unis":"AED","Qatar":"QAR","Turquie":"TRY","Chine":"CNY","Gabon":"XAF","Cameroun":"XAF","Congo":"XAF","Mali":"XOF","Burkina Faso":"XOF","Guinée":"GNF","Nigeria":"NGN","Ghana":"GHS","Kenya":"KES","Libye":"LYD","Jordanie":"JOD","Koweït":"KWD","Oman":"OMR","Bahreïn":"BHD","Liban":"LBP","Suisse":"CHF","Pays-Bas":"EUR","Pologne":"PLN","Roumanie":"RON","Inde":"INR","Afrique du Sud":"ZAR","Brésil":"BRL"};
 const CH=["PETIT DEJEUNER","DEJEUNER","DINER","TRAIN","AUTOROUTES","GASOIL","TAXI","PARKING","HOTEL","RECHARGE","DIVERS"];
+const JOURS=["Dim","Lun","Mar","Mer","Jeu","Ven","Sam"];
+const FERIES={"01-01":"Nouvel An","01-11":"Manifeste Indép.","05-01":"Fête Travail","07-30":"Fête Trône","08-14":"Oued Ed-Dahab","08-20":"Rév. Roi/Peuple","08-21":"Fête Jeunesse","11-06":"Marche Verte","11-18":"Fête Indép."};
 const $=s=>document.querySelector(s);
 const r2=n=>Math.round((+n+Number.EPSILON)*100)/100;
 const f2=n=>r2(n).toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2});
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>parseFloat(String(v).replace(/\s/g,"").replace(",","."));
 const fd=d=>d?d.split("-").reverse().join("/"):"";
+const fds=d=>d?d.slice(8,10)+"/"+d.slice(5,7):"";
 const today=()=>new Date().toISOString().slice(0,10);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const store={
@@ -56,6 +77,41 @@ const SOC=Object.assign({nom:"",adr:"",contact:"",ids:"",logo:"",lw:0,lh:0},wind
 const socOf=()=>SOC;
 let fb=null;
 
+/* ---------- Gestion des jours de la période (Dimanches, Fériés & Exclusions) ---------- */
+function periodInfo(n){
+  const du=n.du,au=n.au;
+  if(!du||!au||du>au)return{all:[],active:[],exclus:[],sun:0,fer:0,tooLong:false};
+  const d0=new Date(du+"T00:00:00Z"),d1=new Date(au+"T00:00:00Z");
+  const diff=Math.round((d1-d0)/86400000)+1;
+  if(diff>90)return{all:[],active:[],exclus:n.exclus||[],sun:0,fer:0,tooLong:true,totalRaw:diff};
+  const exSet=new Set(n.exclus||[]);
+  const all=[],active=[],exclus=[];
+  let sun=0,fer=0;
+  for(let i=0;i<diff;i++){
+    const cur=new Date(d0.getTime()+i*86400000);
+    const iso=cur.toISOString().slice(0,10);
+    const dow=cur.getUTCDay();
+    const isSun=dow===0;
+    const ferie=FERIES[iso.slice(5)]||null;
+    const isExcl=exSet.has(iso);
+    const item={d:iso,dow,isSun,ferie,isExcl};
+    all.push(item);
+    if(isExcl)exclus.push(iso);
+    else{active.push(iso);if(isSun)sun++;if(ferie)fer++;}
+  }
+  return{all,active,exclus,sun,fer,tooLong:false};
+}
+function periodSummary(n){
+  const p=periodInfo(n);
+  if(p.tooLong)return`du ${fd(n.du)} au ${fd(n.au)}`;
+  if(!p.all.length)return`du ${fd(n.du)} au ${fd(n.au)}`;
+  const tags=[];
+  if(p.sun)tags.push(p.sun+" dim.");
+  if(p.fer)tags.push(p.fer+" férié"+(p.fer>1?"s":""));
+  const extra=tags.length?" (dont "+tags.join(", ")+")":"";
+  return`du ${fd(n.du)} au ${fd(n.au)} — ${p.active.length} j pris en charge${extra}`;
+}
+
 const sig=nm=>{
   const w=String(nm||"").split(/[-\/,(]/)[0].trim().split(/\s+/).filter(Boolean);
   if(w.length<2)return(w[0]||"").toUpperCase();
@@ -64,10 +120,11 @@ const sig=nm=>{
 const sgd=iso=>{const d=new Date(iso);return d.toLocaleDateString("fr-FR")+" "+d.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})};
 async function fpr(n){
   try{
-    const o=JSON.stringify([n.id,n.nom,n.du,n.au,n.pays,n.devise,+n.taux||0,
+    const base=[n.id,n.nom,n.du,n.au,n.pays,n.devise,+n.taux||0,
       (n.avances||[]).map(a=>[a.d,+a.m]),(n.deps||[]).map(x=>[x.d,x.desc,+x.m,x.cur,x.mode]),
-      n.sign?.date||"",n.valid?.date||""]);
-    const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(o));
+      n.sign?.date||"",n.valid?.date||""];
+    if(n.exclus&&n.exclus.length)base.push([...n.exclus].sort());
+    const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(base)));
     const x=[...new Uint8Array(h)].slice(0,4).map(b=>b.toString(16).padStart(2,"0")).join("").toUpperCase();
     return x.slice(0,4)+"-"+x.slice(4);
   }catch{return""}
@@ -80,7 +137,7 @@ async function loadLogo(){
   try{const r=await fetch("logo.png");if(!r.ok)return;Object.assign(SOC,await logo(await r.blob()))}catch{}
 }
 const ready=loadLogo();
-const newNote=()=>({id:uid(),nom:S.profil.nom,service:S.profil.service,du:today(),au:today(),pays:"Maroc",devise:"MAD",taux:1,objet:"",avances:[],deps:[],statut:"Brouillon",upd:Date.now()});
+const newNote=()=>({id:uid(),nom:S.profil.nom,service:S.profil.service,du:today(),au:today(),exclus:[],pays:"Maroc",devise:"MAD",taux:1,objet:"",avances:[],deps:[],statut:"Brouillon",upd:Date.now()});
 const cur=()=>S.notes.find(n=>n.id===S.id);
 function calc(n){
   const loc=n.devise==="MAD",t=loc?1:(+n.taux||0);
@@ -120,7 +177,6 @@ async function push(n){
     const m=S.notes.find(x=>x.id===n.id);if(m&&m.upd===n.upd){delete m._d;store.set(K+"notes",S.notes)}
   }catch(e){console.error(e);if(e.code==="permission-denied")alert("Enregistrement refusé : cette note est verrouillée (déjà validée).")}
 }
-/* Opération protégée : le code est vérifié par Firebase (règles), jamais par l'application */
 async function guard(id,kind,code,fn){
   if(!fb||!navigator.onLine)throw new Error("Connexion internet requise pour cette opération.");
   const r=fb.fs.doc(fb.db,"actions",id+"_"+kind);
@@ -134,7 +190,6 @@ async function guardAny(id,kinds,code,fn){
   throw last;
 }
 function persist(n){n.upd=Date.now();n.statut=n.statut||"Brouillon";n._d=1;store.set(K+"notes",S.notes);push(n);render()}
-/* Mode local : sauvegarde / restauration par fichier */
 function backup(){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(S.notes)],{type:"application/json"}));a.download="Sauvegarde_notes_de_frais_"+today()+".json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 async function restore(f){
   try{
@@ -166,7 +221,7 @@ function render(){
   $("#v").innerHTML=n?edit(n):list();
   if(n&&SHARED&&n.statut==="Validée")fpr(n).then(v=>{const e=$("#ref");if(e)e.textContent=v||"-"});
   if(n&&SHARED&&(n.statut||"Brouillon")!=="Brouillon"){
-    document.querySelectorAll("#v input,#v select").forEach(e=>e.disabled=true);
+    document.querySelectorAll("#v input,#v select,#v .day-btn").forEach(e=>e.disabled=true);
     document.querySelectorAll("#v .frm,#v .x").forEach(e=>e.remove());
   }
   $("#us").textContent=LOCAL?"Mode local - privé":!FB?"Cloud non configuré":fb?.on?"Partagé - synchronisé":"Partagé - hors ligne";
@@ -184,22 +239,43 @@ function list(){
     (t?`<div class="tw"><table><tr><th>Période</th>${SHARED?"<th>Technicien</th>":""}<th>Destination</th><th class="n">Total DH</th>${SHARED?"<th>Statut</th>":""}<th class="np"></th></tr>${t}</table></div>`:"<p>Aucune note.</p>")+`</section>`;
 }
 function edit(n){
-  const c=calc(n),dev=esc(n.devise);
+  const c=calc(n),dev=esc(n.devise),pi=periodInfo(n);
   const I=(k,l,t="text",x="")=>`<div><label>${l}</label><input data-k="${k}" type="${t}" value="${esc(n[k])}" ${x}></div>`;
   const opts=Object.keys(PAYS).map(p=>`<option ${p===n.pays?"selected":""}>${esc(p)}</option>`).join("")+'<option value="__x">Autre pays…</option>';
-  const last=n.deps.length?n.deps[n.deps.length-1].d:n.du;
+  const last=n.deps.length?n.deps[n.deps.length-1].d:(pi.active[0]||n.du);
   const av=n.avances.map((a,i)=>`<tr><td>${fd(a.d)}</td><td class="n">${f2(a.m)}</td>${c.loc?"":`<td class="n">${c.t?f2(a.m/c.t):"—"} ${dev}</td>`}<td><button class="x np" data-a="rmav" data-i="${i}">×</button></td></tr>`).join("");
   const dp=n.deps.map((x,i)=>{
     const t=x.cur==="X"&&!c.loc?f2(x.m)+" "+dev:f2(x.m);
     return`<tr><td>${fd(x.d)}</td><td>${esc(x.desc)}</td><td class="n">${x.mode==="cash"?t:""}</td><td class="n">${x.mode==="carte"?t:""}</td><td class="n">${x.mode==="autre"?t:""}</td><td class="n"><b>${f2(c.dh[i])}</b></td><td><button class="x np" data-a="rmdep" data-i="${i}">×</button></td></tr>`}).join("");
   const reste=c.reste>=0?["À rembourser (par le technicien)",c.reste]:["À payer (par l'entreprise)",-c.reste];
+
+  let daysHtml="";
+  if(pi.tooLong){
+    daysHtml=`<div class="days-box np"><small class="warn">Période supérieure à 90 jours (${pi.totalRaw} j) : sélection jour par jour masquée.</small></div>`;
+  }else if(pi.all.length){
+    const pills=pi.all.map(x=>{
+      const cls=x.isExcl?"day-btn excl":(x.isSun||x.ferie)?"day-btn special":"day-btn";
+      const tag=x.ferie?"Férié":x.isSun?"Dim":"";
+      const title=x.isExcl?"Exclu (cliquer pour réinclure)":(x.ferie?x.ferie+" — pris en charge (cliquer pour exclure)":x.isSun?"Dimanche — pris en charge (cliquer pour exclure)":"Pris en charge (cliquer pour exclure)");
+      return`<button type="button" class="${cls}" data-a="togday" data-d="${x.d}" title="${esc(title)}">${JOURS[x.dow]} ${fds(x.d)}${tag?`<span class="day-tag">· ${tag}</span>`:""}</button>`;
+    }).join("");
+    daysHtml=`<div class="days-box np">
+      <div class="days-meta">
+        <span><b>${pi.active.length} j pris en charge</b> (dimanches et fériés inclus${pi.sun||pi.fer?` : ${[pi.sun?pi.sun+" dim.":"",pi.fer?pi.fer+" férié"+(pi.fer>1?"s":""):""].filter(Boolean).join(", ")}`:""})</span>
+        ${pi.exclus.length?`<span class="warn">${pi.exclus.length} j exclu${pi.exclus.length>1?"s":""}</span>`:""}
+        <span style="color:#667">Cliquez sur une date pour l'exclure / la réinclure</span>
+      </div>
+      <div class="days-grid">${pills}</div>
+    </div>`;
+  }
+
   return`<p class="np"><button class="s" data-a="back">← Retour</button> <button data-a="xls">Exporter Excel</button> <button class="s" data-a="pdf">Exporter PDF</button> <button class="d" data-a="del">Supprimer</button></p>${bar(n)}
 <section><h2>Note de frais — employé et déplacement</h2><div class="g">
 ${I("nom","Nom de l'employé / fonction")}${I("service","Service / Department")}${I("du","Période du","date")}${I("au","au","date")}
 <div><label>Pays de destination</label><select data-k="pays">${opts}</select></div>${I("objet","Objet / client")}
 <div><label>Devise</label><input value="${dev}" readonly></div>
 ${c.loc?"":`<div><label>Taux : 1 ${dev} = … DH (taux de la banque)</label><input data-k="taux" inputmode="decimal" value="${n.taux||""}" placeholder="ex. 10,85"></div>`}
-</div>${!c.loc&&!c.t?'<p class="warn">Saisissez le taux de change : il s\'applique à toutes les dépenses en devise.</p>':""}</section>
+</div>${!c.loc&&!c.t?'<p class="warn">Saisissez le taux de change : il s\'applique à toutes les dépenses en devise.</p>':""}${daysHtml}</section>
 <section><h2>Avances (reçues en DH)</h2><div class="tw"><table><tr><th>Date</th><th class="n">Montant DH</th>${c.loc?"":`<th class="n">Équivalent ${dev}</th>`}<th class="np"></th></tr>${av}</table></div>
 <div class="g np frm" style="margin-top:8px"><div><label>Date</label><input id="ad" type="date" value="${esc(n.du)}"></div><div><label>Montant (DH)</label><input id="am" inputmode="decimal"></div><div><button data-a="addav">Ajouter l'avance</button></div></div></section>
 <section><h2>Dépenses</h2>
@@ -229,6 +305,15 @@ document.addEventListener("click",async e=>{
     if(a==="rpdf"||a==="rxls"){const x=S.notes.find(y=>y.id===b.dataset.i);return x&&await(a==="rpdf"?pdf(x):xls(x))}
     if(a==="bk")return backup();
     if(!n)return;
+    if(a==="togday"){
+      if(SHARED&&(n.statut||"Brouillon")!=="Brouillon")return;
+      const d=b.dataset.d;
+      n.exclus=Array.isArray(n.exclus)?n.exclus:[];
+      const i=n.exclus.indexOf(d);
+      if(i>-1)n.exclus.splice(i,1);else n.exclus.push(d);
+      n.exclus.sort();
+      return persist(n);
+    }
     if(a==="del"){
       if(!confirm("Supprimer définitivement cette note ?"))return;
       if(SHARED){
@@ -259,9 +344,10 @@ document.addEventListener("click",async e=>{
       n.avances.push({d:v("ad"),m:r2(m)});return persist(n);
     }
     if(a==="adddep"){
-      const m=num(v("dm"));
-      if(!(m>0)||!v("dt")||!v("dd"))return alert("Date, description et montant requis.");
-      n.deps.push({d:v("dt"),desc:v("dd").toUpperCase(),m:r2(m),cur:v("dc")||"DH",mode:v("dmo")});return persist(n);
+      const m=num(v("dm")),dtVal=v("dt");
+      if(!(m>0)||!dtVal||!v("dd"))return alert("Date, description et montant requis.");
+      if((n.exclus||[]).includes(dtVal)&&!confirm("La date "+fd(dtVal)+" est exclue de la période. Ajouter cette dépense quand même ?"))return;
+      n.deps.push({d:dtVal,desc:v("dd").toUpperCase(),m:r2(m),cur:v("dc")||"DH",mode:v("dmo")});return persist(n);
     }
     if(a==="rmav"){n.avances.splice(+b.dataset.i,1);return persist(n)}
     if(a==="rmdep"){n.deps.splice(+b.dataset.i,1);return persist(n)}
@@ -282,15 +368,20 @@ document.addEventListener("change",e=>{
     }
     n.pays=p;n.devise=PAYS[p];n.taux=n.devise==="MAD"?1:(n.taux===1?"":n.taux);
   }else if(k==="taux"){const x=num(t.value);n.taux=x>0?x:""}
-  else n[k]=t.value.trim();
+  else{
+    n[k]=t.value.trim();
+    if((k==="du"||k==="au")&&Array.isArray(n.exclus)){
+      n.exclus=n.exclus.filter(d=>d>=n.du&&d<=n.au);
+    }
+  }
   if(k==="nom"||k==="service"){S.profil[k]=n[k];store.set(K+"profil",S.profil)}
   persist(n);
 });
 
-/* ---------- Export Excel (même structure que le modèle validé) ---------- */
+/* ---------- Export Excel (Forcé sur 1 page A4) ---------- */
 async function xls(n){
   await ready;
-  const c=calc(n);
+  const c=calc(n),pi=periodInfo(n);
   if(!window.ExcelJS)await new Promise((ok,ko)=>{
     const s=document.createElement("script");
     s.src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js";
@@ -299,7 +390,7 @@ async function xls(n){
   });
   const wb=new ExcelJS.Workbook(),ws=wb.addWorksheet((n.nom||"Note").replace(/[\\\/?*\[\]:]/g," ").slice(0,30)||"Note");
   ws.columns=[{width:15},{width:28},{width:14},{width:14},{width:15},{width:18}];
-  ws.pageSetup={paperSize:9,fitToPage:true,fitToWidth:1,fitToHeight:0};
+  ws.pageSetup={paperSize:9,orientation:"portrait",fitToPage:true,fitToWidth:1,fitToHeight:1};
   const BD={top:{style:"thin"},left:{style:"thin"},bottom:{style:"thin"},right:{style:"thin"}};
   const D="dd/mm/yyyy",M="#,##0.00",dt=d=>d?new Date(d+"T00:00:00Z"):null;
   const put=(a,v,o={})=>{const x=ws.getCell(a);x.value=v;x.font={name:"Arial",size:10,bold:!!o.b};
@@ -314,7 +405,11 @@ async function xls(n){
   put("A5","Nom de l'Employe /fonction");put("C5",n.nom,{b:1});
   put("A6","Service / Department");put("C6",n.service,{b:1});
   put("A7","Période");put("C7",dt(n.du),{f:D});put("D7","AU",{b:1});put("E7",dt(n.au),{f:D});
-  put("A8","Destination / Objet Déplacement");put("C8",n.pays,{b:1});put("D8",n.objet,{b:1});
+  if(!pi.tooLong&&pi.all.length){
+    put("F7",pi.active.length+" j pris en charge"+(pi.exclus.length?" ("+pi.exclus.length+" exclu"+(pi.exclus.length>1?"s":"")+")":""));
+  }
+  put("A8","Destination / Objet Déplacement");put("C8",n.pays,{b:1});
+  put("D8",n.objet+(pi.exclus.length?" | Exclus: "+pi.exclus.map(fds).join(", "):""),{b:1});
   put("A9","AVANCES",{b:1});ws.mergeCells("A9:B9");
   ["Date","Montant","","Devise","Cours","débit compte"].forEach((h,i)=>put("ABCDEF"[i]+"10",h,{b:1,g:1}));box(10);
 
@@ -379,6 +474,7 @@ async function xls(n){
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
 }
 
+/* ---------- Export PDF (Auto-ajustement garanti sur 1 seule page A4) ---------- */
 const lib=src=>new Promise((ok,ko)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>ko(new Error("Connexion internet requise pour générer le PDF."));document.head.appendChild(s)});
 async function pdf(n){
   await ready;
@@ -386,74 +482,100 @@ async function pdf(n){
     await lib("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js");
     await lib("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js");
   }
-  const c=calc(n),so=socOf(n),dev=n.devise,doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"});
-  const W=210,M=14,BL=[31,78,121],GR=[232,237,243];let y=14;
-  const base={margin:{left:M,right:M},theme:"grid",styles:{fontSize:9,cellPadding:1.8,textColor:30,lineColor:[200,206,214]},headStyles:{fillColor:BL,textColor:255},footStyles:{fillColor:GR,textColor:30,fontStyle:"bold"}};
-  const T=o=>{const rc=o.rc||[];doc.autoTable({...base,...o,styles:{...base.styles,...(o.styles||{})},didParseCell:d=>{if(rc.includes(d.column.index))d.cell.styles.halign="right"}});y=doc.lastAutoTable.finalY};
-  const need=h=>{if(y+h>280){doc.addPage();y=16}};
-  const sec=t=>{need(30);y+=7;doc.setTextColor(...BL).setFont("helvetica","bold").setFontSize(10).text(t,M,y);y+=1.5};
-  const R={halign:"right"};
-
-  /* En-tête société */
-  if(so.logo){const k=Math.min(45/so.lw,20/so.lh);doc.addImage(so.logo,"PNG",M,y,so.lw*k,so.lh*k)}
-  doc.setTextColor(...BL).setFont("helvetica","bold").setFontSize(13).text(so.nom||"",W-M,y+4,{align:"right"});
-  doc.setTextColor(80).setFont("helvetica","normal").setFontSize(8.5);
-  [so.adr,so.contact,so.ids].filter(Boolean).forEach((t,i)=>doc.text(t,W-M,y+10+i*4.5,{align:"right"}));
-  doc.setDrawColor(...BL).setLineWidth(.6).line(M,38,W-M,38);
-  doc.setTextColor(...BL).setFont("helvetica","bold").setFontSize(17).text(SHARED&&n.statut!=="Validée"?"NOTE DE FRAIS (PROVISOIRE)":"NOTE DE FRAIS",W/2,48,{align:"center"});
-
-  T({startY:54,body:[["Nom / fonction",n.nom],["Service / Department",n.service],["Période","du "+fd(n.du)+" au "+fd(n.au)],["Destination / objet",n.pays+(n.objet?" - "+n.objet:"")]]
-    .concat(c.loc?[]:[["Devise / taux de change",dev+" : 1 "+dev+" = "+String(c.t).replace(".",",")+" DH"]]),
-    columnStyles:{0:{fontStyle:"bold",fillColor:GR,cellWidth:52}}});
-
-  sec("AVANCES");
-  const ex=c.loc?[]:[""];
-  T({startY:y,head:[["Date","Montant (DH)"].concat(c.loc?[]:["Équivalent "+dev])],
-    body:n.avances.length?n.avances.map(a=>[fd(a.d),fp(a.m)].concat(c.loc?[]:[c.t?fp(a.m/c.t)+" "+dev:"-"])):[["-","0,00"].concat(ex)],
-    rc:[1,2]});
-
-  const sm={cash:0,carte:0,autre:0};n.deps.forEach((x,i)=>{sm[x.mode]=(sm[x.mode]||0)+c.dh[i]});
-  const cell=(x,m)=>x.mode===m?(x.cur==="X"&&!c.loc?fp(x.m)+" "+dev:fp(x.m)):"";
-  sec("DÉPENSES");
-  T({startY:y,head:[["Date","Description","Paiement cash","Paiement carte","Paiement autre","Total (DH)"]],
-    body:n.deps.map((x,i)=>[fd(x.d),x.desc,cell(x,"cash"),cell(x,"carte"),cell(x,"autre"),fp(c.dh[i])]),
-    foot:[["","TOTAL Dépenses",fp(sm.cash),fp(sm.carte),fp(sm.autre),fp(c.tot)]],showFoot:"lastPage",
-    columnStyles:{5:{fontStyle:"bold"}},rc:[2,3,4,5]});
-
-  need(40);y+=6;
-  const r=c.reste>=0?["À rembourser (par le technicien)",c.reste]:["À payer (par l'entreprise)",-c.reste];
-  T({startY:y,margin:{left:W/2,right:M},
-    body:[["Total dépenses (DH)",fp(c.tot)]].concat(c.loc?[]:[["Total dépenses ("+dev+")",fp(c.dev)]],[["Avance (DH)",fp(c.av)],[r[0],fp(r[1])]]),
-    columnStyles:{0:{fontStyle:"bold",fillColor:GR},1:{halign:"right",fontStyle:"bold"}}});
-
-  need(45);y+=8;
-  const bx=(x,t)=>{doc.setDrawColor(150).setLineWidth(.3).rect(x,y,85,28);doc.setTextColor(30).setFont("helvetica","bold").setFontSize(9).text(t,x+3,y+5)};
-  bx(M,"Signature Employé");bx(W-M-85,"Signature Direction");
-  if(n.sign){
-    doc.setTextColor(...BL).setFont("times","bolditalic").setFontSize(18).text(n.sign.nom,M+4,y+16);
-    doc.setFont("helvetica","normal").setFontSize(7.5).setTextColor(100).text("Signé électroniquement le "+sgd(n.sign.date),M+4,y+24);
-  }
-  if(SHARED){
-    const ok=n.statut==="Validée",x0=W-M-82;
-    if(ok&&CFG.patron){
-      doc.setTextColor(...BL).setFont("times","bolditalic").setFontSize(18).text(sig(CFG.patron),x0,y+16);
-      doc.setFont("helvetica","normal").setFontSize(7.5).setTextColor(100).text(CFG.patron+" - Direction "+(so.nom||""),x0,y+21);
-      doc.text("Validé électroniquement le "+sgd(n.valid.date),x0,y+25);
-    }else{
-      doc.setFont("helvetica","bold").setFontSize(10).setTextColor(...(ok?[27,122,58]:[200,50,50])).text(ok?"VALIDÉE le "+fd((n.valid?.date||"").slice(0,10)):"En attente de validation",x0,y+16);
-    }
-  }
-  y+=32;
-
+  const c=calc(n),so=socOf(n),dev=n.devise,pi=periodInfo(n);
   const rf=SHARED&&n.statut==="Validée"?await fpr(n):"";
-  const N=doc.getNumberOfPages();
-  for(let i=1;i<=N;i++){
-    doc.setPage(i).setFont("helvetica","normal").setFontSize(8).setTextColor(120);
-    doc.text((so.nom?so.nom+" - ":"")+"Note de frais "+(n.nom||""),M,290);
-    doc.text("Page "+i+"/"+N,W-M,290,{align:"right"});
-    if(rf)doc.text("Réf. de contrôle : "+rf,W/2,290,{align:"center"});
+  const W=210,BL=[31,78,121],GR=[232,237,243];
+
+  const profiles=[
+    {M:13,top:11,logoH:18,lineY:33,titleY:41,titleFs:15,startY:45,fs:8.5,pad:1.6,secFs:9.5,secGap:5.5,totGap:4.5,sigGap:5.5,sigH:25,sigFs:16,metaFs:7.2},
+    {M:11,top:9, logoH:15,lineY:28,titleY:35,titleFs:14,startY:38,fs:7.5,pad:1.1,secFs:8.5,secGap:4.0,totGap:3.5,sigGap:4.5,sigH:21,sigFs:14,metaFs:6.8},
+    {M:9, top:8, logoH:13,lineY:24,titleY:30,titleFs:12.5,startY:33,fs:6.8,pad:0.75,secFs:8.0,secGap:3.0,totGap:2.8,sigGap:3.5,sigH:18,sigFs:12.5,metaFs:6.2},
+    {M:7, top:6, logoH:11,lineY:20,titleY:25,titleFs:11.5,startY:28,fs:6.0,pad:0.5,secFs:7.5,secGap:2.2,totGap:2.2,sigGap:2.8,sigH:15.5,sigFs:11,metaFs:5.8},
+    {M:6, top:5, logoH:9, lineY:17,titleY:22,titleFs:10.5,startY:24,fs:5.2,pad:0.35,secFs:7.0,secGap:1.8,totGap:1.8,sigGap:2.2,sigH:13.5,sigFs:9.5,metaFs:5.2}
+  ];
+
+  const build=P=>{
+    const doc=new window.jspdf.jsPDF({unit:"mm",format:"a4"});
+    const M=P.M;let y=P.top;
+    const base={margin:{left:M,right:M},theme:"grid",styles:{fontSize:P.fs,cellPadding:P.pad,textColor:30,lineColor:[200,206,214],overflow:"linebreak"},headStyles:{fillColor:BL,textColor:255},footStyles:{fillColor:GR,textColor:30,fontStyle:"bold"}};
+    const T=o=>{const rc=o.rc||[];doc.autoTable({...base,...o,styles:{...base.styles,...(o.styles||{})},didParseCell:d=>{if(rc.includes(d.column.index))d.cell.styles.halign="right"}});y=doc.lastAutoTable.finalY};
+    const sec=t=>{y+=P.secGap;doc.setTextColor(...BL).setFont("helvetica","bold").setFontSize(P.secFs).text(t,M,y);y+=1.2};
+
+    /* En-tête société */
+    if(so.logo){const k=Math.min(42/so.lw,P.logoH/so.lh);doc.addImage(so.logo,"PNG",M,y,so.lw*k,so.lh*k)}
+    doc.setTextColor(...BL).setFont("helvetica","bold").setFontSize(Math.max(10,P.titleFs-2)).text(so.nom||"",W-M,y+3.5,{align:"right"});
+    doc.setTextColor(80).setFont("helvetica","normal").setFontSize(Math.max(6.8,P.fs-0.5));
+    const lh=Math.max(3.2,P.logoH/4.2);
+    [so.adr,so.contact,so.ids].filter(Boolean).forEach((t,i)=>doc.text(t,W-M,y+3.5+(i+1)*lh,{align:"right"}));
+    doc.setDrawColor(...BL).setLineWidth(.5).line(M,P.lineY,W-M,P.lineY);
+    doc.setTextColor(...BL).setFont("helvetica","bold").setFontSize(P.titleFs).text(SHARED&&n.statut!=="Validée"?"NOTE DE FRAIS (PROVISOIRE)":"NOTE DE FRAIS",W/2,P.titleY,{align:"center"});
+
+    const infoRows=[
+      ["Nom / fonction",n.nom],
+      ["Service / Department",n.service],
+      ["Période",periodSummary(n)],
+      ["Destination / objet",n.pays+(n.objet?" - "+n.objet:"")]
+    ];
+    if(pi.exclus.length)infoRows.push(["Jours exclus ("+pi.exclus.length+")",pi.exclus.map(fd).join(", ")]);
+    if(!c.loc)infoRows.push(["Devise / taux de change",dev+" : 1 "+dev+" = "+String(c.t).replace(".",",")+" DH"]);
+    T({startY:P.startY,body:infoRows,columnStyles:{0:{fontStyle:"bold",fillColor:GR,cellWidth:46}}});
+
+    sec("AVANCES");
+    const ex=c.loc?[]:[""];
+    T({startY:y,head:[["Date","Montant (DH)"].concat(c.loc?[]:["Équivalent "+dev])],
+      body:n.avances.length?n.avances.map(a=>[fd(a.d),fp(a.m)].concat(c.loc?[]:[c.t?fp(a.m/c.t)+" "+dev:"-"])):[["-","0,00"].concat(ex)],
+      rc:[1,2]});
+
+    const sm={cash:0,carte:0,autre:0};n.deps.forEach((x,i)=>{sm[x.mode]=(sm[x.mode]||0)+c.dh[i]});
+    const cell=(x,m)=>x.mode===m?(x.cur==="X"&&!c.loc?fp(x.m)+" "+dev:fp(x.m)):"";
+    sec("DÉPENSES");
+    T({startY:y,head:[["Date","Description","Paiement cash","Paiement carte","Paiement autre","Total (DH)"]],
+      body:n.deps.map((x,i)=>[fd(x.d),x.desc,cell(x,"cash"),cell(x,"carte"),cell(x,"autre"),fp(c.dh[i])]),
+      foot:[["","TOTAL Dépenses",fp(sm.cash),fp(sm.carte),fp(sm.autre),fp(c.tot)]],showFoot:"lastPage",
+      columnStyles:{5:{fontStyle:"bold"}},rc:[2,3,4,5]});
+
+    y+=P.totGap;
+    const r=c.reste>=0?["À rembourser (par le technicien)",c.reste]:["À payer (par l'entreprise)",-c.reste];
+    T({startY:y,margin:{left:W/2,right:M},
+      body:[["Total dépenses (DH)",fp(c.tot)]].concat(c.loc?[]:[["Total dépenses ("+dev+")",fp(c.dev)]],[["Avance (DH)",fp(c.av)],[r[0],fp(r[1])]]),
+      columnStyles:{0:{fontStyle:"bold",fillColor:GR},1:{halign:"right",fontStyle:"bold"}}});
+
+    y+=P.sigGap;
+    const boxW=(W-2*M-10)/2;
+    const bx=(x,t)=>{doc.setDrawColor(150).setLineWidth(.3).rect(x,y,boxW,P.sigH);doc.setTextColor(30).setFont("helvetica","bold").setFontSize(Math.max(7,P.fs)).text(t,x+3,y+4)};
+    bx(M,"Signature Employé");bx(W-M-boxW,"Signature Direction");
+    if(n.sign){
+      doc.setTextColor(...BL).setFont("times","bolditalic").setFontSize(P.sigFs).text(n.sign.nom,M+3,y+P.sigH*0.56);
+      doc.setFont("helvetica","normal").setFontSize(P.metaFs).setTextColor(100).text("Signé électroniquement le "+sgd(n.sign.date),M+3,y+P.sigH-2.2);
+    }
+    if(SHARED){
+      const ok=n.statut==="Validée",x0=W-M-boxW+3;
+      if(ok&&CFG.patron){
+        doc.setTextColor(...BL).setFont("times","bolditalic").setFontSize(P.sigFs).text(sig(CFG.patron),x0,y+P.sigH*0.50);
+        doc.setFont("helvetica","normal").setFontSize(P.metaFs).setTextColor(100).text(CFG.patron+" - Direction "+(so.nom||""),x0,y+P.sigH-5.2);
+        doc.text("Validé électroniquement le "+sgd(n.valid.date),x0,y+P.sigH-2.0);
+      }else{
+        doc.setFont("helvetica","bold").setFontSize(Math.max(7.5,P.fs+0.5)).setTextColor(...(ok?[27,122,58]:[200,50,50])).text(ok?"VALIDÉE le "+fd((n.valid?.date||"").slice(0,10)):"En attente de validation",x0,y+P.sigH*0.6);
+      }
+    }
+    y+=P.sigH+2;
+
+    const N=doc.getNumberOfPages();
+    for(let i=1;i<=N;i++){
+      doc.setPage(i).setFont("helvetica","normal").setFontSize(7.5).setTextColor(120);
+      doc.text((so.nom?so.nom+" - ":"")+"Note de frais "+(n.nom||""),M,292);
+      doc.text("Page "+i+"/"+N,W-M,292,{align:"right"});
+      if(rf)doc.text("Réf. de contrôle : "+rf,W/2,292,{align:"center"});
+    }
+    return{doc,pages:N,endY:y};
+  };
+
+  let best=null;
+  for(const P of profiles){
+    best=build(P);
+    if(best.pages===1&&best.endY<=288)break;
   }
-  doc.save("Note_de_Frais_"+((n.nom||"technicien").replace(/\W+/g,"_"))+"_"+n.du+".pdf");
+  best.doc.save("Note_de_Frais_"+((n.nom||"technicien").replace(/\W+/g,"_"))+"_"+n.du+".pdf");
 }
 
 if("serviceWorker"in navigator)addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));

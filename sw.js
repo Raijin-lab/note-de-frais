@@ -1,4 +1,4 @@
-const C = "ndf-v2";
+const C = "ndf-v3";
 const ASSETS = ["./", "index.html", "manifest.json"];
 
 self.addEventListener("install", e => {
