@@ -22,6 +22,10 @@ th,td{border:1px solid var(--l);padding:5px 6px;text-align:left;font-size:13px}t
 .chips button{background:#e8edf3;color:var(--b);padding:6px 10px;font-size:13px}
 .big{font-size:20px;font-weight:700;color:var(--b)}.warn{color:#b3261e;font-weight:600}
 .x{padding:2px 8px;background:#b3261e}
+.td-in{border:1px solid transparent;background:transparent;padding:3px 4px;font-size:13px;width:100%;border-radius:4px}
+.td-in:hover{border-color:#cbd5e1;background:#f8fafc}
+.td-in:focus{border-color:var(--b);background:#fff;outline:none}
+.td-in.n{text-align:right;min-width:65px}
 .days-box{margin-top:10px;padding-top:8px;border-top:1px dashed var(--l)}
 .days-meta{font-size:12px;color:#445;margin-bottom:6px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .days-grid{display:flex;flex-wrap:wrap;gap:5px}
@@ -39,7 +43,7 @@ th,td{border:1px solid var(--l);padding:5px 6px;text-align:left;font-size:13px}t
   h2{font-size:11px;margin-bottom:4px}
   th,td{padding:2px 4px;font-size:10px}
   .big{font-size:14px}
-  input,select{border:0;padding:0;font-size:11px}
+  input,select,.td-in{border:0;padding:0;font-size:10px;background:transparent}
 }
 </style></head>
 <body>
@@ -103,8 +107,7 @@ function periodInfo(n){
 }
 function periodSummary(n){
   const p=periodInfo(n);
-  if(p.tooLong)return`du ${fd(n.du)} au ${fd(n.au)}`;
-  if(!p.all.length)return`du ${fd(n.du)} au ${fd(n.au)}`;
+  if(p.tooLong||!p.all.length)return`du ${fd(n.du)} au ${fd(n.au)}`;
   const tags=[];
   if(p.sun)tags.push(p.sun+" dim.");
   if(p.fer)tags.push(p.fer+" férié"+(p.fer>1?"s":""));
@@ -245,8 +248,18 @@ function edit(n){
   const last=n.deps.length?n.deps[n.deps.length-1].d:(pi.active[0]||n.du);
   const av=n.avances.map((a,i)=>`<tr><td>${fd(a.d)}</td><td class="n">${f2(a.m)}</td>${c.loc?"":`<td class="n">${c.t?f2(a.m/c.t):"—"} ${dev}</td>`}<td><button class="x np" data-a="rmav" data-i="${i}">×</button></td></tr>`).join("");
   const dp=n.deps.map((x,i)=>{
-    const t=x.cur==="X"&&!c.loc?f2(x.m)+" "+dev:f2(x.m);
-    return`<tr><td>${fd(x.d)}</td><td>${esc(x.desc)}</td><td class="n">${x.mode==="cash"?t:""}</td><td class="n">${x.mode==="carte"?t:""}</td><td class="n">${x.mode==="autre"?t:""}</td><td class="n"><b>${f2(c.dh[i])}</b></td><td><button class="x np" data-a="rmdep" data-i="${i}">×</button></td></tr>`}).join("");
+    const curTag=x.cur==="X"&&!c.loc?` <small>${dev}</small>`:"";
+    const cellM=m=>x.mode===m?`<div style="display:flex;align-items:center;justify-content:flex-end;gap:2px"><input class="td-in n" data-di="${i}" data-dk="m" inputmode="decimal" value="${esc(x.m)}">${curTag}</div>`:"";
+    return`<tr>
+      <td><input class="td-in" type="date" data-di="${i}" data-dk="d" value="${esc(x.d)}" style="min-width:115px"></td>
+      <td><input class="td-in" type="text" data-di="${i}" data-dk="desc" value="${esc(x.desc)}"></td>
+      <td class="n">${cellM("cash")}</td>
+      <td class="n">${cellM("carte")}</td>
+      <td class="n">${cellM("autre")}</td>
+      <td class="n"><b>${f2(c.dh[i])}</b></td>
+      <td><button class="x np" data-a="rmdep" data-i="${i}">×</button></td>
+    </tr>`;
+  }).join("");
   const reste=c.reste>=0?["À rembourser (par le technicien)",c.reste]:["À payer (par l'entreprise)",-c.reste];
 
   let daysHtml="";
@@ -269,6 +282,8 @@ function edit(n){
     </div>`;
   }
 
+  const fillBtn=(!pi.tooLong&&pi.active.length>1)?` <button class="s" data-a="adddep_all" title="Ajoute cette dépense sur chacun des ${pi.active.length} jours pris en charge">+ Tous les jours (${pi.active.length} j)</button>`:"";
+
   return`<p class="np"><button class="s" data-a="back">← Retour</button> <button data-a="xls">Exporter Excel</button> <button class="s" data-a="pdf">Exporter PDF</button> <button class="d" data-a="del">Supprimer</button></p>${bar(n)}
 <section><h2>Note de frais — employé et déplacement</h2><div class="g">
 ${I("nom","Nom de l'employé / fonction")}${I("service","Service / Department")}${I("du","Période du","date")}${I("au","au","date")}
@@ -284,7 +299,7 @@ ${c.loc?"":`<div><label>Taux : 1 ${dev} = … DH (taux de la banque)</label><inp
 <div><label>Montant</label><input id="dm" inputmode="decimal"></div>
 ${c.loc?"":`<div><label>Monnaie</label><select id="dc"><option value="X">${dev}</option><option value="DH">DH</option></select></div>`}
 <div><label>Paiement</label><select id="dmo"><option value="cash">Cash</option><option value="carte">Carte</option><option value="autre">Autre</option></select></div>
-<div><button data-a="adddep">Ajouter</button></div></div></div>
+<div style="display:flex;gap:6px;flex-wrap:wrap"><button data-a="adddep">Ajouter</button>${fillBtn}</div></div></div>
 <div class="tw" style="margin-top:8px"><table><tr><th>Date</th><th>Description</th><th class="n">Paiement cash</th><th class="n">Paiement carte</th><th class="n">Paiement autre</th><th class="n">Total DH</th><th class="np"></th></tr>${dp}</table></div></section>
 <section><h2>Totaux</h2><div class="g">
 <div><label>Total dépenses (DH)</label><div class="big">${f2(c.tot)}</div></div>
@@ -349,6 +364,16 @@ document.addEventListener("click",async e=>{
       if((n.exclus||[]).includes(dtVal)&&!confirm("La date "+fd(dtVal)+" est exclue de la période. Ajouter cette dépense quand même ?"))return;
       n.deps.push({d:dtVal,desc:v("dd").toUpperCase(),m:r2(m),cur:v("dc")||"DH",mode:v("dmo")});return persist(n);
     }
+    if(a==="adddep_all"){
+      const m=num(v("dm")),desc=v("dd").toUpperCase();
+      const pi=periodInfo(n);
+      if(!(m>0)||!desc)return alert("Description et montant requis pour remplir la période.");
+      if(!pi.active.length)return alert("Aucun jour actif dans la période.");
+      const curVal=v("dc")||"DH",modeVal=v("dmo");
+      pi.active.forEach(d=>n.deps.push({d,desc,m:r2(m),cur:curVal,mode:modeVal}));
+      n.deps.sort((x,y)=>(x.d||"").localeCompare(y.d||""));
+      return persist(n);
+    }
     if(a==="rmav"){n.avances.splice(+b.dataset.i,1);return persist(n)}
     if(a==="rmdep"){n.deps.splice(+b.dataset.i,1);return persist(n)}
   }catch(err){alert(err.message||err)}
@@ -357,7 +382,16 @@ document.addEventListener("change",e=>{
   const t=e.target,n=cur(),k=t.dataset?.k;
   if(t.dataset?.f){S.f[t.dataset.f]=t.value.trim();return render()}
   if(t.id==="rf"&&t.files[0])return restore(t.files[0]);
-  if(!n||!k)return;
+  if(!n)return;
+  if(t.dataset?.di!==undefined){
+    const i=+t.dataset.di,dk=t.dataset.dk,row=n.deps[i];
+    if(!row)return;
+    if(dk==="d"){if(t.value)row.d=t.value}
+    else if(dk==="desc"){row.desc=t.value.trim().toUpperCase()}
+    else if(dk==="m"){const x=num(t.value);if(x>0)row.m=r2(x);else return render()}
+    return persist(n);
+  }
+  if(!k)return;
   if(k==="pays"){
     let p=t.value;
     if(p==="__x"){
@@ -501,7 +535,6 @@ async function pdf(n){
     const T=o=>{const rc=o.rc||[];doc.autoTable({...base,...o,styles:{...base.styles,...(o.styles||{})},didParseCell:d=>{if(rc.includes(d.column.index))d.cell.styles.halign="right"}});y=doc.lastAutoTable.finalY};
     const sec=t=>{y+=P.secGap;doc.setTextColor(...BL).setFont("helvetica","bold").setFontSize(P.secFs).text(t,M,y);y+=1.2};
 
-    /* En-tête société */
     if(so.logo){const k=Math.min(42/so.lw,P.logoH/so.lh);doc.addImage(so.logo,"PNG",M,y,so.lw*k,so.lh*k)}
     doc.setTextColor(...BL).setFont("helvetica","bold").setFontSize(Math.max(10,P.titleFs-2)).text(so.nom||"",W-M,y+3.5,{align:"right"});
     doc.setTextColor(80).setFont("helvetica","normal").setFontSize(Math.max(6.8,P.fs-0.5));
